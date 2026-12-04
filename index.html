@@ -1,0 +1,1638 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D 恐龍大冒險 - 極致進化版</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- 載入 Google Fonts (繁體中文思源黑體 + 科幻電子字體) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        /* 自訂遊戲專屬樣式與動畫 */
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #1a1612;
+        }
+
+        .font-arcade {
+            font-family: 'Chakra Petch', 'Noto Sans TC', sans-serif;
+        }
+
+        #game-canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* 玻璃擬態卡片與按鈕效果 */
+        .glass-panel {
+            background: rgba(24, 20, 18, 0.72);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+        }
+
+        .glass-hud {
+            background: rgba(20, 18, 16, 0.55);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+        }
+
+        /* 3D 街機風格按鈕 */
+        .btn-arcade {
+            background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%);
+            box-shadow: 0 5px 0 #92400e, 0 10px 20px rgba(217, 119, 6, 0.4);
+            transition: all 0.12s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        .btn-arcade:hover {
+            transform: translateY(-2px);
+            filter: brightness(1.08);
+            box-shadow: 0 7px 0 #92400e, 0 14px 25px rgba(217, 119, 6, 0.5);
+        }
+
+        .btn-arcade:active {
+            transform: translateY(4px);
+            box-shadow: 0 1px 0 #92400e, 0 4px 10px rgba(217, 119, 6, 0.3);
+        }
+
+        /* 觸控按鈕回饋 */
+        .touch-btn {
+            background: rgba(255, 255, 255, 0.14);
+            backdrop-filter: blur(8px);
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+            transition: transform 0.08s ease, background-color 0.08s ease;
+        }
+
+        .touch-btn:active, .touch-btn.active {
+            transform: scale(0.92);
+            background: rgba(245, 158, 11, 0.45);
+            border-color: rgba(251, 191, 36, 0.85);
+        }
+
+        /* 分數里程碑閃爍動畫 */
+        @keyframes scorePulse {
+            0%, 100% { transform: scale(1); color: #ffffff; }
+            50% { transform: scale(1.25); color: #fbbf24; text-shadow: 0 0 16px rgba(251, 191, 36, 0.8); }
+        }
+
+        .score-milestone {
+            animation: scorePulse 0.45s ease-in-out 2;
+        }
+
+        /* 浮動提示動畫 */
+        @keyframes floatUpFade {
+            0% { opacity: 1; transform: translate(-50%, 0) scale(0.9); }
+            100% { opacity: 0; transform: translate(-50%, -45px) scale(1.1); }
+        }
+
+        .floating-toast {
+            animation: floatUpFade 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+    </style>
+</head>
+<body class="text-white">
+
+    <!-- 3D 渲染畫布容器 -->
+    <div id="game-canvas-container"></div>
+
+    <!-- 頂部狀態欄 (HUD) -->
+    <header class="fixed top-0 left-0 right-0 z-20 p-3 sm:p-5 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
+        <!-- 左上角：功能切換按鈕群 -->
+        <div class="flex items-center gap-2 pointer-events-auto">
+            <!-- 視角切換按鈕 -->
+            <button id="btn-camera" title="切換 3D 視角 (快捷鍵 C)"
+                class="glass-hud hover:bg-white/20 active:scale-95 transition px-3 py-2 rounded-xl flex items-center gap-2 text-xs sm:text-sm font-bold shadow-lg">
+                <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                </svg>
+                <span id="camera-label">追尾視角</span>
+            </button>
+
+            <!-- 音效切換按鈕 -->
+            <button id="btn-sound" title="開啟/靜音音效 (快捷鍵 M)"
+                class="glass-hud hover:bg-white/20 active:scale-95 transition p-2.5 rounded-xl flex items-center justify-center shadow-lg">
+                <svg id="icon-sound-on" class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/>
+                </svg>
+                <svg id="icon-sound-off" class="w-4 h-4 text-rose-400 hidden" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15zM17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"/>
+                </svg>
+            </button>
+
+            <!-- 暫停按鈕 -->
+            <button id="btn-pause" title="暫停遊戲 (快捷鍵 P / Esc)"
+                class="glass-hud hover:bg-white/20 active:scale-95 transition p-2.5 rounded-xl hidden items-center justify-center shadow-lg">
+                <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+            </button>
+        </div>
+
+        <!-- 中央上方：無敵琥珀護盾計時條 (啟動時顯示) -->
+        <div id="shield-hud" class="hidden glass-hud px-4 py-2 rounded-2xl border border-amber-400/50 flex flex-col items-center gap-1 shadow-lg">
+            <div class="flex items-center gap-1.5 text-xs font-bold text-amber-300 tracking-wider">
+                <span>⚡ 遠古琥珀無敵衝刺</span>
+            </div>
+            <div class="w-36 sm:w-44 h-2 bg-black/50 rounded-full overflow-hidden">
+                <div id="shield-bar" class="h-full bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-500 w-full transition-all duration-75"></div>
+            </div>
+        </div>
+
+        <!-- 右上角：分數與狀態儀表板 -->
+        <div class="glass-hud px-4 py-2 rounded-2xl flex items-center gap-4 sm:gap-6 shadow-lg ml-auto">
+            <!-- 天色/速度狀態 (桌面顯示) -->
+            <div class="hidden md:flex flex-col items-end border-r border-white/15 pr-4">
+                <span id="time-indicator" class="text-xs font-bold text-amber-300">☀️ 烈日荒漠</span>
+                <span class="text-[11px] text-white/70 font-arcade">SPEED <span id="hud-speed" class="text-white font-bold">1.0x</span></span>
+            </div>
+
+            <!-- 最高紀錄 -->
+            <div class="flex flex-col items-end">
+                <span class="text-[10px] sm:text-xs font-bold tracking-wider text-white/60">最高紀錄 HI</span>
+                <span id="hud-high-score" class="font-arcade text-base sm:text-xl font-bold text-amber-300 tracking-wider">00000</span>
+            </div>
+
+            <!-- 目前分數 -->
+            <div class="flex flex-col items-end">
+                <span class="text-[10px] sm:text-xs font-bold tracking-wider text-white/60">目前分數</span>
+                <span id="hud-score" class="font-arcade text-xl sm:text-3xl font-bold text-white tracking-wider">00000</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- 浮動事件提示層 (如：+50 粉碎障礙、無敵啟動等) -->
+    <div id="toast-layer" class="fixed inset-0 pointer-events-none z-20 overflow-hidden"></div>
+
+    <!-- 開始畫面覆蓋層 -->
+    <div id="start-screen" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/35 backdrop-blur-[2px] transition-opacity duration-300">
+        <div class="glass-panel max-w-md w-full rounded-3xl p-6 sm:p-8 text-center flex flex-col items-center">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs font-bold mb-3">
+                <span>🦖 NEXT-GEN 3D EDITION</span>
+            </div>
+            <h1 class="text-3xl sm:text-4xl font-black tracking-tight text-white mb-2 drop-shadow">
+                3D 恐龍大冒險
+            </h1>
+            <p class="text-sm text-white/75 mb-6 leading-relaxed">
+                穿越日夜交替的史前荒漠，閃避仙人掌與俯衝翼手龍，收集<span class="text-amber-300 font-bold">遠古琥珀</span>粉碎一切障礙！
+            </p>
+
+            <!-- 操作說明卡片 -->
+            <div class="w-full grid grid-cols-2 gap-2.5 mb-6 text-left text-xs">
+                <div class="bg-white/5 border border-white/10 rounded-2xl p-3">
+                    <div class="font-bold text-amber-300 mb-1">⬆️ 跳躍 / 高跳</div>
+                    <p class="text-white/70">空白鍵 / ↑ / W<br><span class="text-[11px] text-white/50">長按跳更高，支援落地預輸入</span></p>
+                </div>
+                <div class="bg-white/5 border border-white/10 rounded-2xl p-3">
+                    <div class="font-bold text-sky-300 mb-1">⬇️ 下蹲 / 空中急墜</div>
+                    <p class="text-white/70">↓ / S / 螢幕左下鈕<br><span class="text-[11px] text-white/50">空中按住可快速俯衝落地</span></p>
+                </div>
+            </div>
+
+            <button id="btn-start" class="btn-arcade w-full py-4 rounded-2xl font-black text-lg sm:text-xl text-stone-950 tracking-wide cursor-pointer">
+                立即開始奔跑
+            </button>
+            <p class="mt-3 text-[11px] text-white/50">按 <kbd class="px-1.5 py-0.5 bg-white/10 rounded text-white/80">Space</kbd> 或點擊按鈕直接出發</p>
+        </div>
+    </div>
+
+    <!-- 暫停畫面覆蓋層 -->
+    <div id="pause-screen" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+        <div class="glass-panel max-w-sm w-full rounded-3xl p-7 text-center">
+            <h2 class="text-2xl font-black text-white mb-2">遊戲已暫停</h2>
+            <p class="text-sm text-white/70 mb-6">休息一下，隨時準備繼續狂奔！</p>
+            <div class="flex flex-col gap-3">
+                <button id="btn-resume" class="btn-arcade w-full py-3.5 rounded-2xl font-black text-base text-stone-950 cursor-pointer">
+                    繼續遊戲 (P)
+                </button>
+                <button id="btn-restart-pause" class="w-full py-3 rounded-2xl font-bold text-sm bg-white/10 hover:bg-white/20 transition cursor-pointer">
+                    重新開始
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 遊戲結束覆蓋層 -->
+    <div id="gameover-screen" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
+        <div class="glass-panel max-w-md w-full rounded-3xl p-6 sm:p-8 text-center">
+            <div id="new-record-badge" class="hidden inline-block px-3.5 py-1 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-stone-950 text-xs font-black tracking-wider mb-2 animate-bounce">
+                🏆 刷新歷史最高紀錄！
+            </div>
+            <h2 class="text-3xl font-black text-white mb-1">奔跑結束！</h2>
+            <p class="text-xs text-white/60 mb-5">不小心撞上史前障礙物了</p>
+
+            <!-- 本局戰績統計 -->
+            <div class="grid grid-cols-3 gap-2.5 mb-6">
+                <div class="bg-white/5 border border-white/10 rounded-2xl p-3">
+                    <div class="text-[11px] text-white/60 mb-0.5">最終得分</div>
+                    <div id="stat-score" class="font-arcade text-xl sm:text-2xl font-bold text-amber-400">0</div>
+                </div>
+                <div class="bg-white/5 border border-white/10 rounded-2xl p-3">
+                    <div class="text-[11px] text-white/60 mb-0.5">閃避/粉碎</div>
+                    <div id="stat-dodged" class="font-arcade text-xl sm:text-2xl font-bold text-emerald-400">0</div>
+                </div>
+                <div class="bg-white/5 border border-white/10 rounded-2xl p-3">
+                    <div class="text-[11px] text-white/60 mb-0.5">最高時速</div>
+                    <div id="stat-speed" class="font-arcade text-xl sm:text-2xl font-bold text-sky-400">1.0x</div>
+                </div>
+            </div>
+
+            <button id="btn-restart" class="btn-arcade w-full py-4 rounded-2xl font-black text-lg text-stone-950 tracking-wide cursor-pointer">
+                再挑戰一次 (Space)
+            </button>
+        </div>
+    </div>
+
+    <!-- 行動裝置 / 觸控虛擬按鍵 (遊戲進行中於觸控裝置或小螢幕顯示) -->
+    <div id="mobile-controls" class="fixed bottom-5 left-0 right-0 z-20 px-5 flex items-center justify-between pointer-events-none md:hidden">
+        <!-- 左下：下蹲 / 急墜按鈕 -->
+        <button id="touch-duck" class="touch-btn pointer-events-auto w-20 h-20 rounded-full flex flex-col items-center justify-center text-white">
+            <svg class="w-7 h-7 mb-0.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 14l-7 7m0 0l-7-7m7 7V3"/>
+            </svg>
+            <span class="text-[11px] font-bold">下蹲/急墜</span>
+        </button>
+
+        <!-- 右下：跳躍按鈕 -->
+        <button id="touch-jump" class="touch-btn pointer-events-auto w-24 h-24 rounded-full flex flex-col items-center justify-center text-white">
+            <svg class="w-8 h-8 mb-0.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5 10l7-7m0 0l7 7m-7-7v18"/>
+            </svg>
+            <span class="text-xs font-bold">跳躍</span>
+        </button>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 3D 恐龍大冒險 - 極致進化版 (3D Dino Runner Ultimate)
+         * 單一檔案完整架構：
+         * 1. SoundFX: 零外部依賴的 Web Audio API 復古電子音效合成器
+         * 2. 3D 場景與動態日夜系統 (Day -> Sunset -> Starry Night -> Dawn)
+         * 3. 精緻立體體素暴龍模型與流暢骨架動畫 (奔跑、跳躍、下蹲、尾巴擺動)
+         * 4. 多樣化障礙物系統 (三種仙人掌、三種高度翼手龍、風滾草、遠古琥珀道具)
+         * 5. 物理與操作手感優化 (可變跳躍高度、輸入緩衝 Jump Buffer、空中急墜)
+         * ============================================================================
+         */
+
+        // ==========================================
+        // 1. Web Audio API 音效合成引擎
+        // ==========================================
+        class SoundFX {
+            constructor() {
+                this.ctx = null;
+                this.muted = false;
+            }
+
+            // 首次互動時初始化 AudioContext
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContext) {
+                        this.ctx = new AudioContext();
+                    }
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            toggleMute() {
+                this.muted = !this.muted;
+                return this.muted;
+            }
+
+            // 播放跳躍音效 (清脆上升頻率掃描)
+            playJump() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(240, now);
+                osc.frequency.exponentialRampToValueAtTime(620, now + 0.14);
+
+                gain.gain.setValueAtTime(0.11, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.15);
+            }
+
+            // 播放空中急墜音效
+            playFastFall() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(320, now);
+                osc.frequency.exponentialRampToValueAtTime(90, now + 0.12);
+
+                gain.gain.setValueAtTime(0.14, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.13);
+            }
+
+            // 播放落地微震音效
+            playLand() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(110, now);
+                osc.frequency.exponentialRampToValueAtTime(42, now + 0.08);
+
+                gain.gain.setValueAtTime(0.12, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.09);
+            }
+
+            // 播放每 100 分里程碑雙音階提示音
+            playMilestone() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const notes = [587.33, 880.00]; // D5 -> A5
+                notes.forEach((freq, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'square';
+                    const start = now + idx * 0.09;
+                    osc.frequency.setValueAtTime(freq, start);
+
+                    gain.gain.setValueAtTime(0.1, start);
+                    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.22);
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(start);
+                    osc.stop(start + 0.23);
+                });
+            }
+
+            // 播放吃到遠古琥珀無敵道具音效
+            playPowerup() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const notes = [523.25, 659.25, 783.99, 1046.50]; // C5 E5 G5 C6
+                notes.forEach((freq, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    const start = now + idx * 0.055;
+                    osc.frequency.setValueAtTime(freq, start);
+
+                    gain.gain.setValueAtTime(0.15, start);
+                    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.25);
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(start);
+                    osc.stop(start + 0.26);
+                });
+            }
+
+            // 播放無敵狀態撞碎障礙物音效
+            playSmash() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(220, now);
+                osc.frequency.exponentialRampToValueAtTime(55, now + 0.18);
+
+                gain.gain.setValueAtTime(0.18, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.2);
+            }
+
+            // 播放撞擊失敗音效
+            playCrash() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(160, now);
+                osc.frequency.linearRampToValueAtTime(38, now + 0.35);
+
+                gain.gain.setValueAtTime(0.22, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.37);
+            }
+        }
+
+        // ==========================================
+        // 2. 全域遊戲狀態與常數設定
+        // ==========================================
+        const GAME_CONFIG = {
+            BASE_SPEED: 26,          // 初始奔跑速度 (單位/秒)
+            MAX_SPEED: 62,           // 最高速度上限
+            SPEED_ACCEL: 0.42,       // 每秒速度成長率
+            GRAVITY: -54,            // 重力加速度
+            JUMP_VELOCITY: 20.5,     // 跳躍初速度
+            FAST_FALL_VELOCITY: -38, // 空中急墜速度
+            SHIELD_DURATION: 6.5,    // 遠古琥珀無敵時間 (秒)
+            SPAWN_Z: -135,           // 障礙物生成遠端 Z 座標
+            DESPAWN_Z: 22            // 障礙物回收近端 Z 座標
+        };
+
+        const CAMERA_MODES = [
+            { name: '追尾視角', pos: new THREE.Vector3(0, 4.6, 9.8), look: new THREE.Vector3(0, 1.5, -14) },
+            { name: '經典側視', pos: new THREE.Vector3(14.5, 4.2, -3.5), look: new THREE.Vector3(0, 1.6, -5.5) },
+            { name: '電影斜角', pos: new THREE.Vector3(7.2, 5.2, 8.2), look: new THREE.Vector3(0, 1.5, -11) }
+        ];
+
+        // 日夜循環調色盤 (白天 -> 黃昏 -> 星空夜晚 -> 黎明)
+        const SKY_THEMES = [
+            {
+                label: '☀️ 烈日荒漠',
+                sky: new THREE.Color(0xf6d399),
+                fog: new THREE.Color(0xf6d399),
+                ground: new THREE.Color(0xe6b873),
+                sunIntensity: 1.15,
+                ambientIntensity: 0.65,
+                starsOpacity: 0.0
+            },
+            {
+                label: '🌇 暮光峽谷',
+                sky: new THREE.Color(0xe87a5d),
+                fog: new THREE.Color(0xd96b52),
+                ground: new THREE.Color(0xc47d56),
+                sunIntensity: 0.95,
+                ambientIntensity: 0.55,
+                starsOpacity: 0.25
+            },
+            {
+                label: '🌙 星夜沙丘',
+                sky: new THREE.Color(0x131b38),
+                fog: new THREE.Color(0x162042),
+                ground: new THREE.Color(0x283354),
+                sunIntensity: 0.45,
+                ambientIntensity: 0.48,
+                starsOpacity: 0.95
+            },
+            {
+                label: '🌅 曙光初現',
+                sky: new THREE.Color(0xf4a28c),
+                fog: new THREE.Color(0xf4a28c),
+                ground: new THREE.Color(0xdca078),
+                sunIntensity: 1.0,
+                ambientIntensity: 0.6,
+                starsOpacity: 0.15
+            }
+        ];
+
+        const state = {
+            status: 'START', // 'START' | 'PLAYING' | 'PAUSED' | 'GAMEOVER'
+            score: 0,
+            highScore: 0,
+            lastMilestone: 0,
+            dodgedCount: 0,
+            speed: GAME_CONFIG.BASE_SPEED,
+            cameraModeIndex: 0,
+            // 恐龍物理狀態
+            dinoY: 0,
+            dinoVy: 0,
+            isGrounded: true,
+            isDucking: false,
+            jumpBufferTimer: 0, // 輸入緩衝計時器
+            shieldTimer: 0,     // 無敵護盾剩餘時間
+            cameraShake: 0,     // 鏡頭震動強度
+            runCycle: 0,        // 跑步動畫相位
+            nextSpawnDistance: 25
+        };
+
+        const sfx = new SoundFX();
+
+        // Three.js 核心變數
+        let scene, camera, renderer, clock;
+        let dirLight, ambientLight, groundMat, starsPoints, sunMesh, moonMesh;
+        let dinoGroup, dinoBodyPivot, dinoHeadGroup, dinoJaw, dinoLeftLeg, dinoRightLeg, dinoTail, shieldAuraMesh;
+        let trackLines = [];
+        let sceneryObjects = [];
+        let obstacles = [];
+        let particles = [];
+
+        // ==========================================
+        // 3. 初始化 Three.js 場景與光影
+        // ==========================================
+        function initThree() {
+            const container = document.getElementById('game-canvas-container');
+
+            scene = new THREE.Scene();
+            scene.background = SKY_THEMES[0].sky.clone();
+            scene.fog = new THREE.FogExp2(SKY_THEMES[0].fog.getHex(), 0.0115);
+
+            camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 220);
+            camera.position.copy(CAMERA_MODES[0].pos);
+            camera.lookAt(CAMERA_MODES[0].look);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            clock = new THREE.Clock();
+
+            // 環境光與半球光
+            ambientLight = new THREE.AmbientLight(0xffffff, SKY_THEMES[0].ambientIntensity);
+            scene.add(ambientLight);
+
+            // 主太陽光 (產生立體陰影)
+            dirLight = new THREE.DirectionalLight(0xfff4e0, SKY_THEMES[0].sunIntensity);
+            dirLight.position.set(18, 32, 16);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 1024;
+            dirLight.shadow.mapSize.height = 1024;
+            dirLight.shadow.camera.near = 2;
+            dirLight.shadow.camera.far = 95;
+            const d = 24;
+            dirLight.shadow.camera.left = -d;
+            dirLight.shadow.camera.right = d;
+            dirLight.shadow.camera.top = d;
+            dirLight.shadow.camera.bottom = -d;
+            dirLight.shadow.bias = -0.001;
+            scene.add(dirLight);
+
+            createEnvironment();
+            createDino();
+            initParticlePool();
+
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        // 視窗尺寸自適應調整
+        function onWindowResize() {
+            if (!camera || !renderer) return;
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // ==========================================
+        // 4. 建立荒漠地形、跑道細節、天體與星空
+        // ==========================================
+        function createEnvironment() {
+            // 廣闊沙漠地面
+            const groundGeo = new THREE.PlaneGeometry(360, 360);
+            groundMat = new THREE.MeshStandardMaterial({
+                color: SKY_THEMES[0].ground.clone(),
+                roughness: 0.92,
+                metalness: 0.05
+            });
+            const ground = new THREE.Mesh(groundGeo, groundMat);
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            // 中央跑道邊界石與地面紋理條 (增強速度視覺回饋)
+            const stripeGeo = new THREE.BoxGeometry(0.28, 0.05, 1.8);
+            const stripeMat = new THREE.MeshStandardMaterial({ color: 0xc29252, roughness: 0.9 });
+
+            for (let i = 0; i < 36; i++) {
+                const zPos = -140 + i * 4.6;
+                // 左側與右側跑道標記
+                [-2.4, 2.4].forEach(xPos => {
+                    const m = new THREE.Mesh(stripeGeo, stripeMat);
+                    m.position.set(xPos, 0.02, zPos);
+                    m.receiveShadow = true;
+                    scene.add(m);
+                    trackLines.push(m);
+                });
+
+                // 跑道中央隨機小石子
+                if (i % 2 === 0) {
+                    const pebble = new THREE.Mesh(
+                        new THREE.BoxGeometry(0.35, 0.06, 0.35),
+                        stripeMat
+                    );
+                    pebble.position.set((Math.random() - 0.5) * 3.6, 0.02, zPos + 1.5);
+                    pebble.receiveShadow = true;
+                    scene.add(pebble);
+                    trackLines.push(pebble);
+                }
+            }
+
+            // 遠處低多邊形沙漠景觀 (平頂山 Mesa、金字塔、遠景沙丘)
+            const mesaMat = new THREE.MeshStandardMaterial({ color: 0xc97b4b, roughness: 0.95, flatShading: true });
+            const pyramidMat = new THREE.MeshStandardMaterial({ color: 0xd99b52, roughness: 0.85, flatShading: true });
+            const bgCactusMat = new THREE.MeshStandardMaterial({ color: 0x3b7a47, roughness: 0.8 });
+
+            for (let i = 0; i < 34; i++) {
+                const side = i % 2 === 0 ? 1 : -1;
+                const x = side * (9 + Math.random() * 48);
+                const z = -150 + Math.random() * 175;
+                let mesh;
+
+                if (i % 5 === 0) {
+                    // 遠古金字塔
+                    const size = 5 + Math.random() * 6;
+                    mesh = new THREE.Mesh(new THREE.ConeGeometry(size, size * 1.15, 4), pyramidMat);
+                    mesh.position.set(x, size * 0.55, z);
+                    mesh.rotation.y = Math.PI / 4;
+                } else if (i % 2 === 0) {
+                    // 荒漠平頂岩山
+                    const rTop = 2.5 + Math.random() * 3.5;
+                    const rBot = rTop + 2.5 + Math.random() * 2;
+                    const h = 3.5 + Math.random() * 6.5;
+                    mesh = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h, 6), mesaMat);
+                    mesh.position.set(x, h * 0.5, z);
+                } else {
+                    // 裝飾性遠景小仙人掌
+                    const h = 1.2 + Math.random() * 1.4;
+                    mesh = new THREE.Mesh(new THREE.BoxGeometry(0.45, h, 0.45), bgCactusMat);
+                    mesh.position.set(x, h * 0.5, z);
+                }
+
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                scene.add(mesh);
+                sceneryObjects.push(mesh);
+            }
+
+            // 太陽與月亮
+            sunMesh = new THREE.Mesh(
+                new THREE.SphereGeometry(4.5, 16, 16),
+                new THREE.MeshBasicMaterial({ color: 0xfff3b0 })
+            );
+            sunMesh.position.set(28, 36, -110);
+            scene.add(sunMesh);
+
+            moonMesh = new THREE.Mesh(
+                new THREE.SphereGeometry(3.2, 16, 16),
+                new THREE.MeshBasicMaterial({ color: 0xe2e8f0 })
+            );
+            moonMesh.position.set(-28, -20, -110);
+            scene.add(moonMesh);
+
+            // 夜空繁星點陣
+            const starCount = 450;
+            const starPositions = new Float32Array(starCount * 3);
+            for (let i = 0; i < starCount; i++) {
+                starPositions[i * 3] = (Math.random() - 0.5) * 240;
+                starPositions[i * 3 + 1] = 12 + Math.random() * 75;
+                starPositions[i * 3 + 2] = -30 - Math.random() * 140;
+            }
+            const starGeo = new THREE.BufferGeometry();
+            starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+            const starMat = new THREE.PointsMaterial({
+                color: 0xffffff,
+                size: 0.65,
+                transparent: true,
+                opacity: 0
+            });
+            starsPoints = new THREE.Points(starGeo, starMat);
+            scene.add(starsPoints);
+        }
+
+        // ==========================================
+        // 5. 建立精緻立體體素暴龍 (T-Rex) 模型
+        // ==========================================
+        function createDino() {
+            dinoGroup = new THREE.Group();
+            scene.add(dinoGroup);
+
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0x3f8f4e, roughness: 0.65 });
+            const bellyMat = new THREE.MeshStandardMaterial({ color: 0x9bd18b, roughness: 0.75 });
+            const spikeMat = new THREE.MeshStandardMaterial({ color: 0x265e32, roughness: 0.6 });
+            const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            const pupilMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+
+            // 身體中樞軸 (下蹲時整體向前傾並壓低)
+            dinoBodyPivot = new THREE.Group();
+            dinoBodyPivot.position.set(0, 1.15, 0);
+            dinoGroup.add(dinoBodyPivot);
+
+            // 軀幹
+            const torso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.05, 1.25), skinMat);
+            torso.castShadow = true;
+            torso.receiveShadow = true;
+            dinoBodyPivot.add(torso);
+
+            // 腹部淺色裝甲
+            const belly = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.85, 0.25), bellyMat);
+            belly.position.set(0, -0.05, -0.56);
+            dinoBodyPivot.add(belly);
+
+            // 背部脊刺
+            for (let i = 0; i < 3; i++) {
+                const spike = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.24, 0.24), spikeMat);
+                spike.position.set(0, 0.58 - i * 0.22, -0.2 + i * 0.35);
+                dinoBodyPivot.add(spike);
+            }
+
+            // 可愛短小前肢
+            const armGeo = new THREE.BoxGeometry(0.16, 0.16, 0.42);
+            const leftArm = new THREE.Mesh(armGeo, skinMat);
+            leftArm.position.set(-0.52, 0.08, -0.62);
+            dinoBodyPivot.add(leftArm);
+
+            const rightArm = new THREE.Mesh(armGeo, skinMat);
+            rightArm.position.set(0.52, 0.08, -0.62);
+            dinoBodyPivot.add(rightArm);
+
+            // 頭部群組
+            dinoHeadGroup = new THREE.Group();
+            dinoHeadGroup.position.set(0, 0.78, -0.52);
+            dinoBodyPivot.add(dinoHeadGroup);
+
+            // 上顎與頭顱
+            const upperHead = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.62, 1.15), skinMat);
+            upperHead.position.set(0, 0.12, -0.22);
+            upperHead.castShadow = true;
+            dinoHeadGroup.add(upperHead);
+
+            // 下顎 (可開合)
+            dinoJaw = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.22, 0.95), bellyMat);
+            dinoJaw.position.set(0, -0.26, -0.18);
+            dinoHeadGroup.add(dinoJaw);
+
+            // 雙眼
+            [-0.45, 0.45].forEach(sideX => {
+                const eye = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.2), eyeWhiteMat);
+                eye.position.set(sideX, 0.2, -0.18);
+                dinoHeadGroup.add(eye);
+
+                const pupil = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.1), pupilMat);
+                pupil.position.set(sideX, 0.2, -0.22);
+                dinoHeadGroup.add(pupil);
+            });
+
+            // 尾巴群組 (奔跑時左右搖擺)
+            dinoTail = new THREE.Group();
+            dinoTail.position.set(0, -0.1, 0.62);
+            dinoBodyPivot.add(dinoTail);
+
+            const tail1 = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.62, 0.75), skinMat);
+            tail1.position.set(0, 0, 0.35);
+            tail1.castShadow = true;
+            dinoTail.add(tail1);
+
+            const tail2 = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.75), skinMat);
+            tail2.position.set(0, 0.05, 0.98);
+            tail2.castShadow = true;
+            dinoTail.add(tail2);
+
+            // 左右雙腿 (獨立於 bodyPivot 方便控制腳步接地)
+            const legGeo = new THREE.BoxGeometry(0.28, 0.78, 0.34);
+            const footGeo = new THREE.BoxGeometry(0.32, 0.16, 0.52);
+
+            dinoLeftLeg = new THREE.Group();
+            dinoLeftLeg.position.set(-0.32, 0.75, 0.05);
+            const leftThigh = new THREE.Mesh(legGeo, spikeMat);
+            leftThigh.position.y = -0.35;
+            leftThigh.castShadow = true;
+            const leftFoot = new THREE.Mesh(footGeo, skinMat);
+            leftFoot.position.set(0, -0.68, -0.08);
+            dinoLeftLeg.add(leftThigh, leftFoot);
+            dinoGroup.add(dinoLeftLeg);
+
+            dinoRightLeg = new THREE.Group();
+            dinoRightLeg.position.set(0.32, 0.75, 0.05);
+            const rightThigh = new THREE.Mesh(legGeo, spikeMat);
+            rightThigh.position.y = -0.35;
+            rightThigh.castShadow = true;
+            const rightFoot = new THREE.Mesh(footGeo, skinMat);
+            rightFoot.position.set(0, -0.68, -0.08);
+            dinoRightLeg.add(rightThigh, rightFoot);
+            dinoGroup.add(dinoRightLeg);
+
+            // 無敵琥珀能量護盾光球 (吃到琥珀時顯示)
+            const auraGeo = new THREE.SphereGeometry(1.45, 18, 18);
+            const auraMat = new THREE.MeshBasicMaterial({
+                color: 0xfbbf24,
+                wireframe: true,
+                transparent: true,
+                opacity: 0.45
+            });
+            shieldAuraMesh = new THREE.Mesh(auraGeo, auraMat);
+            shieldAuraMesh.position.set(0, 1.15, 0);
+            shieldAuraMesh.visible = false;
+            dinoGroup.add(shieldAuraMesh);
+        }
+
+        // ==========================================
+        // 6. 粒子系統 (沙塵足跡、落地衝擊、粉碎特效)
+        // ==========================================
+        function initParticlePool() {
+            const pGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
+            for (let i = 0; i < 45; i++) {
+                const pMat = new THREE.MeshBasicMaterial({ color: 0xe6b873 });
+                const mesh = new THREE.Mesh(pGeo, pMat);
+                mesh.visible = false;
+                scene.add(mesh);
+                particles.push({
+                    mesh,
+                    vx: 0, vy: 0, vz: 0,
+                    life: 0, maxLife: 1
+                });
+            }
+        }
+
+        function spawnParticles(pos, count, colorHex, speedScale = 1) {
+            let spawned = 0;
+            for (let i = 0; i < particles.length && spawned < count; i++) {
+                const p = particles[i];
+                if (p.life <= 0) {
+                    p.mesh.visible = true;
+                    p.mesh.position.copy(pos);
+                    p.mesh.material.color.setHex(colorHex);
+                    p.mesh.scale.setScalar(0.7 + Math.random() * 0.8);
+                    p.vx = (Math.random() - 0.5) * 6 * speedScale;
+                    p.vy = (2 + Math.random() * 5) * speedScale;
+                    p.vz = (Math.random() - 0.3) * 6 * speedScale;
+                    p.maxLife = 0.35 + Math.random() * 0.25;
+                    p.life = p.maxLife;
+                    spawned++;
+                }
+            }
+        }
+
+        // ==========================================
+        // 7. 障礙物與遠古琥珀生成器
+        // ==========================================
+        function spawnObstacle() {
+            const roll = Math.random();
+            const group = new THREE.Group();
+            group.position.set(0, 0, GAME_CONFIG.SPAWN_Z);
+
+            let type = 'CACTUS';
+            let hitBox = { w: 0.9, h: 1.8, d: 0.9, yOffset: 0.9 };
+            let wingLeft = null;
+            let wingRight = null;
+
+            // 12% 機率生成「遠古琥珀」無敵道具 (當目前沒有無敵且分數 > 80 時)
+            if (state.score > 80 && state.shieldTimer <= 0 && roll < 0.12) {
+                type = 'AMBER';
+                const amberMat = new THREE.MeshStandardMaterial({
+                    color: 0xf59e0b,
+                    emissive: 0xd97706,
+                    emissiveIntensity: 0.75,
+                    roughness: 0.2,
+                    metalness: 0.3
+                });
+                const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.62, 0), amberMat);
+                crystal.position.y = 1.45;
+                crystal.castShadow = true;
+                group.add(crystal);
+
+                // 外環光圈
+                const ring = new THREE.Mesh(
+                    new THREE.TorusGeometry(0.85, 0.05, 8, 24),
+                    new THREE.MeshBasicMaterial({ color: 0xfef08a })
+                );
+                ring.position.y = 1.45;
+                group.add(ring);
+
+                hitBox = { w: 1.2, h: 1.4, d: 1.2, yOffset: 1.45 };
+            }
+            // 分數 > 180 後，32% 機率出現「史前翼手龍」
+            else if (state.score > 180 && roll < 0.44) {
+                type = 'PTERO';
+                const pteroMat = new THREE.MeshStandardMaterial({ color: 0x9333ea, roughness: 0.6 });
+                const beakMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5 });
+
+                // 三種飛行高度：低空(需跳)、中空(下蹲可過或高跳)、高空(嚇唬用)
+                const altitudeModes = [
+                    { y: 0.85 }, // 低空
+                    { y: 1.75 }, // 中空 (下蹲剛好穿過!)
+                    { y: 2.65 }  // 高空
+                ];
+                const chosenAlt = altitudeModes[Math.floor(Math.random() * altitudeModes.length)];
+                group.position.y = chosenAlt.y;
+
+                const body = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.45, 1.3), pteroMat);
+                body.castShadow = true;
+                group.add(body);
+
+                const beak = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.75, 4), beakMat);
+                beak.rotation.x = Math.PI / 2;
+                beak.position.set(0, 0.05, 0.95);
+                group.add(beak);
+
+                // 翅膀
+                const wingGeo = new THREE.BoxGeometry(1.35, 0.1, 0.65);
+                wingLeft = new THREE.Mesh(wingGeo, pteroMat);
+                wingLeft.position.set(-0.85, 0.1, 0.1);
+                wingLeft.castShadow = true;
+                group.add(wingLeft);
+
+                wingRight = new THREE.Mesh(wingGeo, pteroMat);
+                wingRight.position.set(0.85, 0.1, 0.1);
+                wingRight.castShadow = true;
+                group.add(wingRight);
+
+                hitBox = { w: 1.4, h: 0.65, d: 1.1, yOffset: chosenAlt.y };
+            }
+            // 分數 > 320 後，16% 機率出現「彈跳風滾草」
+            else if (state.score > 320 && roll < 0.60) {
+                type = 'TUMBLEWEED';
+                const weedMat = new THREE.MeshStandardMaterial({
+                    color: 0xa16207,
+                    wireframe: false,
+                    roughness: 0.95,
+                    flatShading: true
+                });
+                const weed = new THREE.Mesh(new THREE.DodecahedronGeometry(0.68, 1), weedMat);
+                weed.position.y = 0.68;
+                weed.castShadow = true;
+                group.add(weed);
+
+                hitBox = { w: 0.95, h: 1.05, d: 0.95, yOffset: 0.68 };
+            }
+            // 經典沙漠仙人掌群 (單株 / 雙株 / 三株叢生)
+            else {
+                type = 'CACTUS';
+                const cactusMat = new THREE.MeshStandardMaterial({ color: 0x2e8b57, roughness: 0.75 });
+                const flowerMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+
+                const variant = Math.floor(Math.random() * 3); // 0: 單株高, 1: 雙株, 2: 三株寬群
+                const offsets = variant === 0 ? [0] : variant === 1 ? [-0.52, 0.52] : [-0.85, 0, 0.85];
+
+                offsets.forEach((ox, idx) => {
+                    const h = variant === 0 ? 2.15 : (1.55 + (idx % 2) * 0.45);
+                    const trunk = new THREE.Mesh(new THREE.BoxGeometry(0.46, h, 0.46), cactusMat);
+                    trunk.position.set(ox, h / 2, 0);
+                    trunk.castShadow = true;
+                    trunk.receiveShadow = true;
+                    group.add(trunk);
+
+                    // 仙人掌側臂
+                    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.55, 0.28), cactusMat);
+                    armL.position.set(ox - 0.34, h * 0.55, 0);
+                    group.add(armL);
+
+                    const armR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.45, 0.28), cactusMat);
+                    armR.position.set(ox + 0.34, h * 0.45, 0);
+                    group.add(armR);
+
+                    // 頂部紅花點綴
+                    if (idx === 0) {
+                        const flower = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.22), flowerMat);
+                        flower.position.set(ox, h + 0.08, 0);
+                        group.add(flower);
+                    }
+                });
+
+                const totalWidth = variant === 0 ? 0.75 : variant === 1 ? 1.55 : 2.15;
+                const maxHeight = variant === 0 ? 1.95 : 1.75;
+                hitBox = { w: totalWidth, h: maxHeight, d: 0.72, yOffset: maxHeight / 2 };
+            }
+
+            scene.add(group);
+            obstacles.push({
+                mesh: group,
+                type,
+                hitBox,
+                wingLeft,
+                wingRight,
+                passed: false,
+                phase: Math.random() * Math.PI * 2
+            });
+
+            // 根據當前速度動態決定下一個障礙物間距，確保絕對可跳過
+            const minGap = state.speed * 0.72;
+            const randomExtra = 10 + Math.random() * 18;
+            state.nextSpawnDistance = minGap + randomExtra;
+        }
+
+        // ==========================================
+        // 8. 玩家操控與遊戲核心邏輯
+        // ==========================================
+        function triggerJumpInput() {
+            sfx.init();
+            if (state.status === 'START' || state.status === 'GAMEOVER') {
+                startGame();
+                return;
+            }
+            if (state.status !== 'PLAYING') return;
+
+            // 記錄輸入緩衝 (落地前 0.14 秒內按跳躍會自動觸發完美連跳)
+            state.jumpBufferTimer = 0.14;
+        }
+
+        function executeJump() {
+            state.dinoVy = GAME_CONFIG.JUMP_VELOCITY;
+            state.isGrounded = false;
+            state.isDucking = false;
+            state.jumpBufferTimer = 0;
+            sfx.playJump();
+            spawnParticles(new THREE.Vector3(0, 0.1, 0), 8, 0xe6b873, 0.9);
+        }
+
+        function releaseJumpInput() {
+            // 可變跳躍高度：提早放開跳躍鍵會削减上升速度，實現精準小跳
+            if (state.status === 'PLAYING' && !state.isGrounded && state.dinoVy > 6.5) {
+                state.dinoVy *= 0.55;
+            }
+        }
+
+        function setDucking(duckState) {
+            sfx.init();
+            if (state.status !== 'PLAYING') return;
+
+            if (duckState) {
+                // 若在空中按下蹲，立即觸發「空中急墜」
+                if (!state.isGrounded && state.dinoVy > GAME_CONFIG.FAST_FALL_VELOCITY) {
+                    state.dinoVy = GAME_CONFIG.FAST_FALL_VELOCITY;
+                    sfx.playFastFall();
+                }
+                state.isDucking = true;
+            } else {
+                state.isDucking = false;
+            }
+        }
+
+        // 顯示畫面中央浮動提示字
+        function showFloatingToast(text, colorClass = 'text-amber-300') {
+            const layer = document.getElementById('toast-layer');
+            const el = document.createElement('div');
+            el.className = `floating-toast fixed left-1/2 top-1/3 font-black text-lg sm:text-2xl drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)] ${colorClass}`;
+            el.textContent = text;
+            layer.appendChild(el);
+            setTimeout(() => el.remove(), 1150);
+        }
+
+        function startGame() {
+            sfx.init();
+            // 清除舊障礙物
+            obstacles.forEach(obs => scene.remove(obs.mesh));
+            obstacles = [];
+
+            // 重置狀態
+            state.status = 'PLAYING';
+            state.score = 0;
+            state.lastMilestone = 0;
+            state.dodgedCount = 0;
+            state.speed = GAME_CONFIG.BASE_SPEED;
+            state.dinoY = 0;
+            state.dinoVy = 0;
+            state.isGrounded = true;
+            state.isDucking = false;
+            state.jumpBufferTimer = 0;
+            state.shieldTimer = 0;
+            state.cameraShake = 0;
+            state.nextSpawnDistance = 24;
+
+            dinoGroup.position.set(0, 0, 0);
+            dinoGroup.rotation.set(0, 0, 0);
+            shieldAuraMesh.visible = false;
+
+            // 切換 UI 顯示
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('gameover-screen').classList.add('hidden');
+            document.getElementById('pause-screen').classList.add('hidden');
+            document.getElementById('shield-hud').classList.add('hidden');
+
+            const pauseBtn = document.getElementById('btn-pause');
+            pauseBtn.classList.remove('hidden');
+            pauseBtn.classList.add('flex');
+
+            updateScoreHUD();
+        }
+
+        function togglePause() {
+            if (state.status === 'PLAYING') {
+                state.status = 'PAUSED';
+                document.getElementById('pause-screen').classList.remove('hidden');
+                document.getElementById('pause-screen').classList.add('flex');
+            } else if (state.status === 'PAUSED') {
+                state.status = 'PLAYING';
+                clock.getDelta(); // 避免暫停期間累積過大 dt
+                document.getElementById('pause-screen').classList.add('hidden');
+                document.getElementById('pause-screen').classList.remove('flex');
+            }
+        }
+
+        function triggerGameOver() {
+            state.status = 'GAMEOVER';
+            state.cameraShake = 0.55;
+            sfx.playCrash();
+            spawnParticles(new THREE.Vector3(0, state.dinoY + 1, 0), 22, 0xf87171, 1.4);
+
+            const finalScore = Math.floor(state.score);
+            const isNewRecord = finalScore > state.highScore;
+            if (isNewRecord) {
+                state.highScore = finalScore;
+                try {
+                    localStorage.setItem('dino_3d_ultimate_hi', String(state.highScore));
+                } catch (e) { /* 忽略無痕模式儲存限制 */ }
+            }
+
+            // 更新結算畫面數據
+            document.getElementById('stat-score').textContent = finalScore;
+            document.getElementById('stat-dodged').textContent = state.dodgedCount;
+            document.getElementById('stat-speed').textContent = (state.speed / GAME_CONFIG.BASE_SPEED).toFixed(1) + 'x';
+
+            const badge = document.getElementById('new-record-badge');
+            if (isNewRecord && finalScore > 0) {
+                badge.classList.remove('hidden');
+            } else {
+                badge.classList.add('hidden');
+            }
+
+            document.getElementById('btn-pause').classList.add('hidden');
+            document.getElementById('shield-hud').classList.add('hidden');
+            document.getElementById('gameover-screen').classList.remove('hidden');
+            document.getElementById('gameover-screen').classList.add('flex');
+            updateScoreHUD();
+        }
+
+        function cycleCameraMode() {
+            state.cameraModeIndex = (state.cameraModeIndex + 1) % CAMERA_MODES.length;
+            const mode = CAMERA_MODES[state.cameraModeIndex];
+            document.getElementById('camera-label').textContent = mode.name;
+            showFloatingToast(`🎥 切換至：${mode.name}`, 'text-sky-300');
+        }
+
+        // ==========================================
+        // 9. 每幀物理、日夜循環與碰撞更新
+        // ==========================================
+        function updateGame(dt) {
+            // 日夜天色平滑過渡 (每 350 分切換一個時段)
+            const cycleProgress = (state.score % 1400) / 350;
+            const themeIdx = Math.floor(cycleProgress) % SKY_THEMES.length;
+            const nextThemeIdx = (themeIdx + 1) % SKY_THEMES.length;
+            const blend = cycleProgress - Math.floor(cycleProgress);
+
+            const curTheme = SKY_THEMES[themeIdx];
+            const nxtTheme = SKY_THEMES[nextThemeIdx];
+
+            scene.background.lerpColors(curTheme.sky, nxtTheme.sky, blend);
+            scene.fog.color.lerpColors(curTheme.fog, nxtTheme.fog, blend);
+            groundMat.color.lerpColors(curTheme.ground, nxtTheme.ground, blend);
+            dirLight.intensity = THREE.MathUtils.lerp(curTheme.sunIntensity, nxtTheme.sunIntensity, blend);
+            ambientLight.intensity = THREE.MathUtils.lerp(curTheme.ambientIntensity, nxtTheme.ambientIntensity, blend);
+            starsPoints.material.opacity = THREE.MathUtils.lerp(curTheme.starsOpacity, nxtTheme.starsOpacity, blend);
+
+            // 太陽與月亮軌跡運轉
+            const skyAngle = (state.score / 1400) * Math.PI * 2;
+            sunMesh.position.y = Math.sin(skyAngle + 0.5) * 42;
+            moonMesh.position.y = -Math.sin(skyAngle + 0.5) * 42;
+
+            document.getElementById('time-indicator').textContent = curTheme.label;
+
+            // 若在開始畫面，讓恐龍保持待機呼吸與跑道緩慢移動
+            if (state.status === 'START') {
+                const idleSpeed = 8;
+                moveEnvironment(idleSpeed * dt);
+                animateDino(dt, idleSpeed);
+                updateCamera(dt);
+                return;
+            }
+
+            if (state.status !== 'PLAYING') {
+                updateParticles(dt);
+                updateCamera(dt);
+                return;
+            }
+
+            // 1. 速度與分數累積
+            state.speed = Math.min(GAME_CONFIG.MAX_SPEED, state.speed + GAME_CONFIG.SPEED_ACCEL * dt);
+            const currentSpeed = state.shieldTimer > 0 ? state.speed * 1.18 : state.speed;
+            state.score += currentSpeed * dt * 0.48;
+
+            // 檢查 100 分里程碑特效
+            const milestone = Math.floor(state.score / 100) * 100;
+            if (milestone > 0 && milestone > state.lastMilestone) {
+                state.lastMilestone = milestone;
+                sfx.playMilestone();
+                const scoreEl = document.getElementById('hud-score');
+                scoreEl.classList.remove('score-milestone');
+                void scoreEl.offsetWidth; // 觸發重繪重啟動畫
+                scoreEl.classList.add('score-milestone');
+            }
+
+            // 2. 無敵琥珀護盾計時
+            if (state.shieldTimer > 0) {
+                state.shieldTimer -= dt;
+                shieldAuraMesh.visible = true;
+                shieldAuraMesh.rotation.y += dt * 4;
+                shieldAuraMesh.rotation.x += dt * 2.5;
+                const pct = Math.max(0, (state.shieldTimer / GAME_CONFIG.SHIELD_DURATION) * 100);
+                document.getElementById('shield-bar').style.width = pct + '%';
+
+                if (state.shieldTimer <= 0) {
+                    shieldAuraMesh.visible = false;
+                    document.getElementById('shield-hud').classList.add('hidden');
+                }
+            }
+
+            // 3. 跳躍輸入緩衝與垂直物理
+            if (state.jumpBufferTimer > 0) {
+                state.jumpBufferTimer -= dt;
+                if (state.isGrounded) {
+                    executeJump();
+                }
+            }
+
+            if (!state.isGrounded) {
+                state.dinoY += state.dinoVy * dt;
+                state.dinoVy += GAME_CONFIG.GRAVITY * dt;
+
+                if (state.dinoY <= 0) {
+                    state.dinoY = 0;
+                    const impactSpeed = Math.abs(state.dinoVy);
+                    state.dinoVy = 0;
+                    state.isGrounded = true;
+                    sfx.playLand();
+                    spawnParticles(new THREE.Vector3(0, 0.1, 0), 10, 0xe6b873, 1.0);
+                    if (impactSpeed > 28) {
+                        state.cameraShake = 0.25; // 急墜落地微震
+                    }
+                }
+            }
+
+            dinoGroup.position.y = state.dinoY;
+
+            // 4. 恐龍骨架動畫與沙塵足跡
+            animateDino(dt, currentSpeed);
+            if (state.isGrounded && Math.random() < 0.35) {
+                const dustColor = state.shieldTimer > 0 ? 0xfbbf24 : 0xd9a866;
+                spawnParticles(new THREE.Vector3((Math.random() - 0.5) * 0.5, 0.1, 0.4), 1, dustColor, 0.5);
+            }
+
+            // 5. 移動跑道與遠景
+            moveEnvironment(currentSpeed * dt);
+
+            // 6. 生成與更新障礙物 + AABB 精準碰撞檢測
+            state.nextSpawnDistance -= currentSpeed * dt;
+            if (state.nextSpawnDistance <= 0) {
+                spawnObstacle();
+            }
+
+            updateObstacles(dt, currentSpeed);
+            updateParticles(dt);
+            updateCamera(dt);
+            updateScoreHUD();
+        }
+
+        function moveEnvironment(dz) {
+            trackLines.forEach(m => {
+                m.position.z += dz;
+                if (m.position.z > 22) {
+                    m.position.z -= 165;
+                }
+            });
+
+            sceneryObjects.forEach(m => {
+                m.position.z += dz;
+                if (m.position.z > 28) {
+                    m.position.z -= 180;
+                }
+            });
+        }
+
+        function animateDino(dt, speed) {
+            state.runCycle += dt * speed * 0.65;
+
+            if (state.isGrounded) {
+                // 雙腿交替奔跑
+                dinoLeftLeg.rotation.x = Math.sin(state.runCycle) * 0.75;
+                dinoRightLeg.rotation.x = -Math.sin(state.runCycle) * 0.75;
+                dinoBodyPivot.position.y = (state.isDucking ? 0.72 : 1.15) + Math.abs(Math.cos(state.runCycle)) * 0.08;
+            } else {
+                // 跳躍空中姿態
+                dinoLeftLeg.rotation.x = 0.45;
+                dinoRightLeg.rotation.x = -0.35;
+                dinoBodyPivot.position.y = 1.15;
+            }
+
+            // 下蹲姿態平滑過渡 (身體前傾壓低、頭部前伸)
+            const targetPitch = state.isDucking ? -0.68 : 0;
+            dinoBodyPivot.rotation.x = THREE.MathUtils.lerp(dinoBodyPivot.rotation.x, targetPitch, dt * 18);
+
+            const targetHeadY = state.isDucking ? 0.25 : 0.78;
+            const targetHeadZ = state.isDucking ? -0.82 : -0.52;
+            dinoHeadGroup.position.y = THREE.MathUtils.lerp(dinoHeadGroup.position.y, targetHeadY, dt * 18);
+            dinoHeadGroup.position.z = THREE.MathUtils.lerp(dinoHeadGroup.position.z, targetHeadZ, dt * 18);
+            dinoHeadGroup.rotation.x = THREE.MathUtils.lerp(dinoHeadGroup.rotation.x, state.isDucking ? 0.68 : 0, dt * 18);
+
+            // 尾巴左右擺動與嘴巴微張
+            dinoTail.rotation.y = Math.sin(state.runCycle * 0.6) * 0.28;
+            dinoJaw.rotation.x = !state.isGrounded || state.shieldTimer > 0 ? 0.25 : 0.04;
+        }
+
+        function updateObstacles(dt, currentSpeed) {
+            // 計算恐龍當前碰撞箱 (寬容度調整為視覺體積的 78%，手感極佳不冤枉)
+            const dinoBox = {
+                minX: -0.36,
+                maxX: 0.36,
+                minY: state.dinoY + 0.05,
+                maxY: state.dinoY + (state.isDucking ? 0.98 : 1.82),
+                minZ: -0.48,
+                maxZ: 0.48
+            };
+
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                const obs = obstacles[i];
+                obs.mesh.position.z += currentSpeed * dt;
+                obs.phase += dt * 8;
+
+                // 特殊障礙物自身動畫
+                if (obs.type === 'PTERO' && obs.wingLeft && obs.wingRight) {
+                    const flap = Math.sin(obs.phase * 1.4) * 0.65;
+                    obs.wingLeft.rotation.z = flap;
+                    obs.wingRight.rotation.z = -flap;
+                } else if (obs.type === 'TUMBLEWEED') {
+                    obs.mesh.children[0].rotation.x += dt * 11;
+                    obs.mesh.children[0].position.y = 0.68 + Math.abs(Math.sin(obs.phase * 0.85)) * 0.75;
+                    obs.hitBox.yOffset = obs.mesh.children[0].position.y;
+                } else if (obs.type === 'AMBER') {
+                    obs.mesh.children[0].rotation.y += dt * 3.5;
+                    obs.mesh.children[1].rotation.z -= dt * 2.5;
+                }
+
+                // 計算障礙物世界座標 AABB
+                const oz = obs.mesh.position.z;
+                const halfW = obs.hitBox.w * 0.42;
+                const halfH = obs.hitBox.h * 0.45;
+                const halfD = obs.hitBox.d * 0.42;
+                const cy = obs.hitBox.yOffset;
+
+                const isColliding =
+                    dinoBox.maxX > -halfW && dinoBox.minX < halfW &&
+                    dinoBox.maxY > (cy - halfH) && dinoBox.minY < (cy + halfH) &&
+                    dinoBox.maxZ > (oz - halfD) && dinoBox.minZ < (oz + halfD);
+
+                if (isColliding) {
+                    if (obs.type === 'AMBER') {
+                        // 收集遠古琥珀 -> 啟動無敵衝刺護盾！
+                        state.shieldTimer = GAME_CONFIG.SHIELD_DURATION;
+                        state.score += 30;
+                        sfx.playPowerup();
+                        document.getElementById('shield-hud').classList.remove('hidden');
+                        showFloatingToast('⚡ 遠古琥珀！無敵衝刺啟動！', 'text-amber-300');
+                        spawnParticles(new THREE.Vector3(0, 1.4, oz), 16, 0xfbbf24, 1.3);
+                        scene.remove(obs.mesh);
+                        obstacles.splice(i, 1);
+                        continue;
+                    } else if (state.shieldTimer > 0) {
+                        // 無敵狀態直接撞碎障礙物並獲得額外加分！
+                        state.score += 50;
+                        state.dodgedCount++;
+                        state.cameraShake = 0.32;
+                        sfx.playSmash();
+                        showFloatingToast('💥 粉碎障礙 +50！', 'text-orange-400');
+                        spawnParticles(new THREE.Vector3(0, cy, oz), 18, 0x4ade80, 1.4);
+                        scene.remove(obs.mesh);
+                        obstacles.splice(i, 1);
+                        continue;
+                    } else {
+                        // 發生碰撞 -> 結束遊戲
+                        triggerGameOver();
+                        return;
+                    }
+                }
+
+                // 成功閃避計數
+                if (!obs.passed && oz > 1.2) {
+                    obs.passed = true;
+                    if (obs.type !== 'AMBER') {
+                        state.dodgedCount++;
+                    }
+                }
+
+                // 回收超出鏡頭的障礙物
+                if (oz > GAME_CONFIG.DESPAWN_Z) {
+                    scene.remove(obs.mesh);
+                    obstacles.splice(i, 1);
+                }
+            }
+        }
+
+        function updateParticles(dt) {
+            for (let i = 0; i < particles.length; i++) {
+                const p = particles[i];
+                if (p.life > 0) {
+                    p.life -= dt;
+                    p.mesh.position.x += p.vx * dt;
+                    p.mesh.position.y += p.vy * dt;
+                    p.mesh.position.z += p.vz * dt;
+                    p.vy += GAME_CONFIG.GRAVITY * 0.45 * dt;
+
+                    const ratio = Math.max(0, p.life / p.maxLife);
+                    p.mesh.scale.setScalar(ratio);
+
+                    if (p.life <= 0) {
+                        p.mesh.visible = false;
+                    }
+                }
+            }
+        }
+
+        function updateCamera(dt) {
+            const targetMode = CAMERA_MODES[state.cameraModeIndex];
+            const targetPos = targetMode.pos.clone();
+            const targetLook = targetMode.look.clone();
+
+            // 追尾與電影視角會隨恐龍跳躍高度微微跟隨
+            if (state.cameraModeIndex !== 1) {
+                targetPos.y += state.dinoY * 0.35;
+                targetLook.y += state.dinoY * 0.25;
+            }
+
+            // 高速衝刺時微微拉遠視野 (FOV) 增強速度感
+            const speedRatio = (state.speed - GAME_CONFIG.BASE_SPEED) / (GAME_CONFIG.MAX_SPEED - GAME_CONFIG.BASE_SPEED);
+            const targetFov = 58 + speedRatio * 9 + (state.shieldTimer > 0 ? 5 : 0);
+            camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, dt * 6);
+            camera.updateProjectionMatrix();
+
+            camera.position.lerp(targetPos, dt * 7);
+
+            // 套用鏡頭震動
+            if (state.cameraShake > 0) {
+                camera.position.x += (Math.random() - 0.5) * state.cameraShake;
+                camera.position.y += (Math.random() - 0.5) * state.cameraShake;
+                state.cameraShake = Math.max(0, state.cameraShake - dt * 2.2);
+            }
+
+            camera.lookAt(targetLook);
+        }
+
+        function updateScoreHUD() {
+            const cur = Math.floor(state.score);
+            const hi = Math.max(state.highScore, cur);
+            document.getElementById('hud-score').textContent = String(cur).padStart(5, '0');
+            document.getElementById('hud-high-score').textContent = String(hi).padStart(5, '0');
+            document.getElementById('hud-speed').textContent = (state.speed / GAME_CONFIG.BASE_SPEED).toFixed(1) + 'x';
+        }
+
+        // ==========================================
+        // 10. 輸入事件綁定 (鍵盤、滑鼠、觸控手勢與虛擬鍵)
+        // ==========================================
+        function bindInputs() {
+            // 鍵盤事件
+            window.addEventListener('keydown', (e) => {
+                if (e.repeat) return;
+                const code = e.code;
+
+                if (code === 'Space' || code === 'ArrowUp' || code === 'KeyW') {
+                    e.preventDefault();
+                    triggerJumpInput();
+                } else if (code === 'ArrowDown' || code === 'KeyS') {
+                    e.preventDefault();
+                    setDucking(true);
+                } else if (code === 'KeyC') {
+                    cycleCameraMode();
+                } else if (code === 'KeyP' || code === 'Escape') {
+                    if (state.status === 'PLAYING' || state.status === 'PAUSED') {
+                        togglePause();
+                    }
+                } else if (code === 'KeyM') {
+                    toggleMuteUI();
+                }
+            });
+
+            window.addEventListener('keyup', (e) => {
+                const code = e.code;
+                if (code === 'Space' || code === 'ArrowUp' || code === 'KeyW') {
+                    releaseJumpInput();
+                } else if (code === 'ArrowDown' || code === 'KeyS') {
+                    setDucking(false);
+                }
+            });
+
+            // UI 按鈕事件
+            document.getElementById('btn-start').addEventListener('click', startGame);
+            document.getElementById('btn-restart').addEventListener('click', startGame);
+            document.getElementById('btn-restart-pause').addEventListener('click', startGame);
+            document.getElementById('btn-resume').addEventListener('click', togglePause);
+            document.getElementById('btn-pause').addEventListener('click', togglePause);
+            document.getElementById('btn-camera').addEventListener('click', cycleCameraMode);
+            document.getElementById('btn-sound').addEventListener('click', toggleMuteUI);
+
+            // 行動裝置虛擬按鍵綁定
+            const touchJump = document.getElementById('touch-jump');
+            const touchDuck = document.getElementById('touch-duck');
+
+            touchJump.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                touchJump.classList.add('active');
+                triggerJumpInput();
+            }, { passive: false });
+
+            touchJump.addEventListener('touchend', (e) => {
+                e.preventDefault();
+                touchJump.classList.remove('active');
+                releaseJumpInput();
+            }, { passive: false });
+
+            touchDuck.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                touchDuck.classList.add('active');
+                setDucking(true);
+            }, { passive: false });
+
+            touchDuck.addEventListener('touchend', (e) => {
+                e.preventDefault();
+                touchDuck.classList.remove('active');
+                setDucking(false);
+            }, { passive: false });
+
+            // 畫布滑動與點擊手勢支援 (支援在螢幕任意處上滑跳躍、下滑俯衝)
+            const container = document.getElementById('game-canvas-container');
+            let touchStartY = 0;
+
+            container.addEventListener('touchstart', (e) => {
+                if (state.status !== 'PLAYING') return;
+                touchStartY = e.touches[0].clientY;
+                triggerJumpInput();
+            }, { passive: true });
+
+            container.addEventListener('touchmove', (e) => {
+                if (state.status !== 'PLAYING') return;
+                const dy = e.touches[0].clientY - touchStartY;
+                if (dy > 35) {
+                    setDucking(true);
+                }
+            }, { passive: true });
+
+            container.addEventListener('touchend', () => {
+                releaseJumpInput();
+                setDucking(false);
+            });
+        }
+
+        function toggleMuteUI() {
+            const muted = sfx.toggleMute();
+            document.getElementById('icon-sound-on').classList.toggle('hidden', muted);
+            document.getElementById('icon-sound-off').classList.toggle('hidden', !muted);
+        }
+
+        // ==========================================
+        // 11. 主動畫迴圈與啟動點
+        // ==========================================
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05); // 限制最大幀時間防止切分頁物理穿透
+            updateGame(dt);
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function () {
+            // 讀取歷史最高分
+            try {
+                const saved = localStorage.getItem('dino_3d_ultimate_hi');
+                if (saved) state.highScore = parseInt(saved, 10) || 0;
+            } catch (e) { /* 忽略儲存讀取錯誤 */ }
+
+            updateScoreHUD();
+            initThree();
+            bindInputs();
+            animate();
+        };
+    </script>
+</body>
+</html>
